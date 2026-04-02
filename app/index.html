@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1a1a2e">
+  <title>Tasks</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { 
+      height: 100%; 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #fff;
+    }
+    body { padding: 20px; padding-top: env(safe-area-inset-top, 20px); }
+    
+    h1 { font-size: 28px; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
+    .sync-indicator { width: 10px; height: 10px; border-radius: 50%; background: #22c55e; }
+    .sync-indicator.syncing { background: #f59e0b; animation: pulse 1s infinite; }
+    .sync-indicator.error { background: #ef4444; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .filters:last-of-type { border-bottom: none; margin-bottom: 20px; }
+    .filter-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-btn {
+      padding: 8px 12px;
+      border: none;
+      border-radius: 20px;
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .filter-btn.active { background: #4f46e5; }
+    .filter-btn:hover { background: rgba(255,255,255,0.2); }
+    .filter-btn.active:hover { background: #4338ca; }
+    
+    .add-section { margin-bottom: 20px; }
+    
+    /* Date header for dashboard views */
+    .date-header {
+      background: linear-gradient(135deg, rgba(79,70,229,0.2) 0%, rgba(124,58,237,0.2) 100%);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      text-align: center;
+    }
+    .date-header .date-label {
+      font-size: 14px;
+      color: rgba(255,255,255,0.7);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 4px;
+    }
+    .date-header .date-value {
+      font-size: 22px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .date-header .date-day {
+      font-size: 15px;
+      color: rgba(255,255,255,0.8);
+      margin-top: 2px;
+    }
+    .add-btn {
+      width: 100%;
+      padding: 16px;
+      border: 2px dashed rgba(255,255,255,0.3);
+      border-radius: 12px;
+      background: transparent;
+      color: rgba(255,255,255,0.7);
+      font-size: 16px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .add-btn:hover { border-color: #4f46e5; color: #fff; }
+    
+    .tasks-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 100px; }
+    
+    .task-card {
+      background: rgba(255,255,255,0.08);
+      border-radius: 12px;
+      padding: 16px;
+      cursor: pointer;
+      transition: transform 0.2s, opacity 0.3s, background 0.2s;
+      border-left: 4px solid transparent;
+      position: relative;
+      overflow: hidden;
+      touch-action: pan-y;
+    }
+    .task-card:hover { background: rgba(255,255,255,0.12); }
+    .task-card.super-urgent { border-left-color: #ef4444; }
+    .task-card.important { border-left-color: #f59e0b; }
+    .task-card.low { border-left-color: #22c55e; }
+    .task-card.done { opacity: 0.6; }
+    
+    /* Meeting cards - prominent styling */
+    .task-card.meeting-card {
+      background: linear-gradient(135deg, rgba(236,72,153,0.15) 0%, rgba(147,51,234,0.15) 100%);
+      border-left-color: #ec4899 !important;
+      border-left-width: 5px;
+      box-shadow: 0 2px 8px rgba(236,72,153,0.2);
+    }
+    .task-card.meeting-card .task-title::before {
+      content: '📅 ';
+    }
+    .task-card.meeting-card .meeting-datetime {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f472b6;
+      margin-top: 4px;
+    }
+    .task-card.done .task-title { text-decoration: line-through; color: rgba(255,255,255,0.6); }
+    
+    /* Swipe styles */
+    .task-card.swiping { transition: none; }
+    .task-card.swipe-complete { 
+      transform: translateX(-100%); 
+      opacity: 0; 
+      transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+    }
+    .task-card .swipe-action {
+      position: absolute;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      width: 80px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .task-card .swipe-action.complete { background: #22c55e; }
+    .task-card .swipe-action.restore { background: #3b82f6; }
+    .task-card .task-content { position: relative; z-index: 1; background: inherit; }
+    
+    /* Swipe hint */
+    .swipe-hint {
+      text-align: center;
+      font-size: 12px;
+      opacity: 0.5;
+      margin-bottom: 10px;
+    }
+    
+    .task-title { font-size: 16px; font-weight: 500; margin-bottom: 8px; }
+    .task-meta { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tag {
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.1);
+    }
+    .tag.category-personal { background: rgba(139,92,246,0.3); }
+    .tag.category-crm { background: rgba(59,130,246,0.3); }
+    .tag.category-projects { background: rgba(16,185,129,0.3); }
+    .tag.category-grocery { background: rgba(245,158,11,0.3); }
+    .tag.category-meeting { background: rgba(236,72,153,0.3); }
+    .tag.category-circle { background: rgba(34,211,238,0.3); }
+    .tag.person { background: rgba(139,92,246,0.4); }
+    .tag.category-project-plan { background: rgba(99,102,241,0.4); }
+    .tag.month { background: rgba(14,165,233,0.3); }
+    .tag.meeting-time { background: rgba(14,165,233,0.3); }
+    .tag.project { background: rgba(251,191,36,0.3); }
+    .tag.stage { background: rgba(168,85,247,0.3); }
+    .tag.method { background: rgba(34,211,238,0.3); }
+    .tag.date { background: rgba(239,68,68,0.2); }
+    .tag.date.overdue { background: rgba(239,68,68,0.5); color: #fff; }
+    .tag.overdue-tag { background: rgba(239,68,68,0.4); color: #fca5a5; }
+    
+    /* Modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.8);
+      z-index: 100;
+      padding: 20px;
+      overflow-y: auto;
+    }
+    .modal-overlay.active { display: flex; align-items: flex-start; justify-content: center; padding-top: 60px; }
+    
+    .modal {
+      background: #1e1e3f;
+      border-radius: 16px;
+      padding: 24px;
+      width: 100%;
+      max-width: 400px;
+    }
+    .modal h2 { margin-bottom: 20px; font-size: 20px; }
+    
+    .form-group { margin-bottom: 16px; }
+    .form-group label { display: block; margin-bottom: 6px; font-size: 13px; opacity: 0.8; }
+    .form-group input, .form-group select, .form-group textarea {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 8px;
+      background: rgba(255,255,255,0.05);
+      color: #fff;
+      font-size: 16px;
+    }
+    .form-group textarea { resize: vertical; min-height: 80px; }
+    .form-group select { cursor: pointer; }
+    
+    .modal-actions { display: flex; gap: 10px; margin-top: 24px; }
+    .modal-actions button {
+      flex: 1;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-save { background: #4f46e5; color: #fff; }
+    .btn-save:hover { background: #4338ca; }
+    .btn-cancel { background: rgba(255,255,255,0.1); color: #fff; }
+    .btn-delete { background: #dc2626; color: #fff; }
+    .btn-done { background: #22c55e; color: #fff; }
+    
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .checkbox-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      cursor: pointer;
+    }
+    
+    .empty-state {
+      text-align: center;
+      padding: 40px;
+      opacity: 0.6;
+    }
+    
+    /* PIN Screen */
+    .pin-screen {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    .pin-screen.hidden { display: none; }
+    .pin-box {
+      background: rgba(255,255,255,0.08);
+      padding: 40px;
+      border-radius: 20px;
+      text-align: center;
+      width: 280px;
+    }
+    .pin-box h2 { margin-bottom: 24px; font-size: 24px; }
+    #pin-input {
+      width: 100%;
+      padding: 16px;
+      font-size: 32px;
+      text-align: center;
+      letter-spacing: 12px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-radius: 12px;
+      background: rgba(255,255,255,0.05);
+      color: #fff;
+      margin-bottom: 16px;
+    }
+    #pin-input:focus { border-color: #4f46e5; outline: none; }
+    .pin-btn {
+      width: 100%;
+      padding: 14px;
+      background: #4f46e5;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 18px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pin-btn:hover { background: #4338ca; }
+    .pin-error { color: #ef4444; margin-top: 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <!-- PIN Lock Screen -->
+  <div id="pin-screen" class="pin-screen">
+    <div class="pin-box">
+      <h2>🔐 Enter PIN</h2>
+      <input type="password" id="pin-input" maxlength="4" pattern="[0-9]*" inputmode="numeric" placeholder="••••" autofocus>
+      <button id="pin-submit" class="pin-btn">Unlock</button>
+      <p id="pin-error" class="pin-error"></p>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
+    <h1 style="margin-bottom: 0;">📋 Tasks <span class="sync-indicator" id="sync-indicator" title="Sync status"></span></h1>
+    <a href="https://sukantratnakar.com" title="Go to sukantratnakar.com" style="display: flex; align-items: center; gap: 6px; padding: 8px 14px; background: rgba(255,255,255,0.1); border-radius: 10px; color: #a1a1aa; text-decoration: none; font-size: 13px; transition: all 0.2s;">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
+        <polyline points="9 22 9 12 15 12 15 22"/>
+      </svg>
+      SR
+    </a>
+  </div>
+  
+  <div class="filters">
+    <div class="filter-group" id="category-filters">
+      <button class="filter-btn active" data-filter="category" data-value="all">All</button>
+      <button class="filter-btn" data-filter="category" data-value="personal">Personal</button>
+      <button class="filter-btn" data-filter="category" data-value="crm">CRM</button>
+      <button class="filter-btn" data-filter="category" data-value="projects">Projects</button>
+      <button class="filter-btn" data-filter="category" data-value="project-plan">📊 Project Plans</button>
+      <button class="filter-btn" data-filter="category" data-value="grocery">🛒 Grocery</button>
+      <button class="filter-btn" data-filter="category" data-value="meeting">📅 Meeting</button>
+      <button class="filter-btn" data-filter="category" data-value="circle">👥 Circle</button>
+    </div>
+  </div>
+  <div class="filters">
+    <div class="filter-group" id="time-filters">
+      <button class="filter-btn" data-filter="time" data-value="all">All</button>
+      <button class="filter-btn" data-filter="time" data-value="overdue">🔴 Overdue</button>
+      <button class="filter-btn active" data-filter="time" data-value="today">Today</button>
+      <button class="filter-btn" data-filter="time" data-value="tomorrow">Tomorrow</button>
+      <button class="filter-btn" data-filter="time" data-value="week">This Week</button>
+      <button class="filter-btn" data-filter="time" data-value="month">This Month</button>
+      <button class="filter-btn" data-filter="time" data-value="someday">Someday</button>
+    </div>
+  </div>
+  <div class="filters">
+    <div class="filter-group" id="priority-filters">
+      <button class="filter-btn active" data-filter="priority" data-value="all">All</button>
+      <button class="filter-btn" data-filter="priority" data-value="super-urgent">🔴 Urgent</button>
+      <button class="filter-btn" data-filter="priority" data-value="important">🟡 Important</button>
+      <button class="filter-btn" data-filter="priority" data-value="low">🟢 Low</button>
+    </div>
+  </div>
+  <div class="filters">
+    <div class="filter-group" id="status-filters">
+      <button class="filter-btn active" data-filter="status" data-value="active">📋 Active</button>
+      <button class="filter-btn" data-filter="status" data-value="completed">✅ Completed</button>
+    </div>
+  </div>
+  <div class="filters" id="project-filters-row" style="display:none;">
+    <div class="filter-group" id="project-filters">
+      <button class="filter-btn active" data-filter="project" data-value="all">All Projects</button>
+      <button class="filter-btn" data-filter="project" data-value="custodian">Custodian</button>
+      <button class="filter-btn" data-filter="project" data-value="lead-the-ship">Lead the Ship</button>
+      <button class="filter-btn" data-filter="project" data-value="ryan">Ryan</button>
+      <button class="filter-btn" data-filter="project" data-value="dr-sudhir">Dr Sudhir</button>
+      <button class="filter-btn" data-filter="project" data-value="other">Other</button>
+    </div>
+  </div>
+  <div class="filters" id="crm-stage-filters-row" style="display:none;">
+    <div class="filter-group" id="crm-stage-filters">
+      <button class="filter-btn active" data-filter="crmStage" data-value="all">All Stages</button>
+      <button class="filter-btn" data-filter="crmStage" data-value="introduction">Introduction</button>
+      <button class="filter-btn" data-filter="crmStage" data-value="proposal">Proposal</button>
+      <button class="filter-btn" data-filter="crmStage" data-value="followup">Follow-up</button>
+    </div>
+  </div>
+  <div class="filters" id="crm-method-filters-row" style="display:none;">
+    <div class="filter-group" id="crm-method-filters">
+      <button class="filter-btn active" data-filter="crmMethod" data-value="all">All Methods</button>
+      <button class="filter-btn" data-filter="crmMethod" data-value="studio">Invite to Studio</button>
+      <button class="filter-btn" data-filter="crmMethod" data-value="virtual">Virtual Call</button>
+      <button class="filter-btn" data-filter="crmMethod" data-value="email">Email</button>
+      <button class="filter-btn" data-filter="crmMethod" data-value="linkedin">LinkedIn</button>
+    </div>
+  </div>
+  <div class="filters" id="circle-filters-row" style="display:none;">
+    <div class="filter-group" id="circle-filters">
+      <button class="filter-btn active" data-filter="person" data-value="all">All People</button>
+      <button class="filter-btn" data-filter="person" data-value="sam">Sam</button>
+      <button class="filter-btn" data-filter="person" data-value="nidhi">Nidhi</button>
+      <button class="filter-btn" data-filter="person" data-value="sukant">Sukant</button>
+      <button class="filter-btn" data-filter="person" data-value="mom">Mom</button>
+      <button class="filter-btn" data-filter="person" data-value="barkhurdar">Barkhurdar</button>
+      <button class="filter-btn" data-filter="person" data-value="denise">Denise</button>
+    </div>
+  </div>
+  <div class="filters" id="month-filters-row" style="display:none;">
+    <div class="filter-group" id="month-filters">
+      <button class="filter-btn active" data-filter="projectMonth" data-value="all">All Months</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="jan">Jan</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="feb">Feb</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="mar">Mar</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="apr">Apr</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="may">May</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="jun">Jun</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="jul">Jul</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="aug">Aug</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="sep">Sep</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="oct">Oct</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="nov">Nov</button>
+      <button class="filter-btn" data-filter="projectMonth" data-value="dec">Dec</button>
+    </div>
+  </div>
+  
+  <div class="date-header" id="date-header" style="display: none;">
+    <div class="date-label" id="date-label"></div>
+    <div class="date-value" id="date-value"></div>
+    <div class="date-day" id="date-day"></div>
+  </div>
+  
+  <div class="add-section">
+    <button class="add-btn" id="add-task-btn">+ Add Task</button>
+  </div>
+  
+  <div class="tasks-list" id="tasks-list"></div>
+  
+  <!-- Modal -->
+  <div class="modal-overlay" id="modal">
+    <div class="modal">
+      <h2 id="modal-title">Add Task</h2>
+      
+      <div class="checkbox-row" id="done-row" style="display:none;">
+        <input type="checkbox" id="task-done">
+        <label for="task-done">Mark as done</label>
+      </div>
+      
+      <div class="form-group">
+        <label>Task</label>
+        <input type="text" id="task-title" placeholder="What needs to be done?">
+      </div>
+      
+      <div class="form-group">
+        <label>Notes (optional)</label>
+        <textarea id="task-notes" placeholder="Additional details..."></textarea>
+      </div>
+      
+      <div class="form-group">
+        <label>Category</label>
+        <select id="task-category">
+          <option value="personal">Personal</option>
+          <option value="crm">CRM</option>
+          <option value="projects">Projects</option>
+          <option value="project-plan">📊 Project Plan</option>
+          <option value="grocery">🛒 Grocery</option>
+          <option value="meeting">📅 Meeting</option>
+          <option value="circle">👥 Circle</option>
+        </select>
+      </div>
+      
+      <div class="form-group" id="project-group" style="display:none;">
+        <label>Project</label>
+        <select id="task-project">
+          <option value="">— Select Project —</option>
+          <option value="custodian">Custodian</option>
+          <option value="lead-the-ship">Lead the Ship</option>
+          <option value="ryan">Ryan</option>
+          <option value="dr-sudhir">Dr Sudhir</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      
+      <div class="form-group" id="person-group">
+        <label>Person (optional)</label>
+        <select id="task-person">
+          <option value="">— No person —</option>
+          <option value="sam">Sam</option>
+          <option value="nidhi">Nidhi</option>
+          <option value="sukant">Sukant</option>
+          <option value="mom">Mom</option>
+          <option value="barkhurdar">Barkhurdar</option>
+          <option value="denise">Denise</option>
+        </select>
+      </div>
+      
+      <div class="form-group" id="contact-group">
+        <label>🔗 Related Contact (CRM)</label>
+        <select id="task-contact">
+          <option value="">— No linked contact —</option>
+        </select>
+      </div>
+      
+      <div class="form-group" id="crm-stage-group" style="display:none;">
+        <label>Stage</label>
+        <select id="task-crm-stage">
+          <option value="">— Select Stage —</option>
+          <option value="introduction">Introduction</option>
+          <option value="proposal">Proposal</option>
+          <option value="followup">Follow-up</option>
+        </select>
+      </div>
+      
+      <div class="form-group" id="crm-method-group" style="display:none;">
+        <label>Method</label>
+        <select id="task-crm-method">
+          <option value="">— Select Method —</option>
+          <option value="studio">Invite to Studio</option>
+          <option value="virtual">Invite for Virtual Call</option>
+          <option value="email">Email</option>
+          <option value="linkedin">LinkedIn Message</option>
+        </select>
+      </div>
+      
+      <!-- Meeting Fields -->
+      <div id="meeting-fields" style="display:none;">
+        <div class="form-group">
+          <label>Meeting With</label>
+          <input type="text" id="meeting-with" placeholder="Person or company name">
+        </div>
+        <div class="form-group">
+          <label>Meeting Date</label>
+          <input type="date" id="meeting-date">
+        </div>
+        <div class="form-group">
+          <label>Meeting Time</label>
+          <input type="time" id="meeting-time">
+        </div>
+        <div class="form-group">
+          <label>Venue</label>
+          <input type="text" id="meeting-venue" placeholder="Location or 'Virtual'">
+        </div>
+        <div class="form-group">
+          <label>Reminder</label>
+          <select id="meeting-reminder">
+            <option value="15">15 minutes before</option>
+            <option value="30" selected>30 minutes before</option>
+            <option value="45">45 minutes before</option>
+            <option value="60">1 hour before</option>
+          </select>
+        </div>
+      </div>
+      
+      <!-- Project Plan Fields -->
+      <div id="project-plan-fields" style="display:none;">
+        <div class="form-group">
+          <label>Target Month</label>
+          <select id="project-month">
+            <option value="">— Select Month —</option>
+            <option value="jan">January</option>
+            <option value="feb">February</option>
+            <option value="mar">March</option>
+            <option value="apr">April</option>
+            <option value="may">May</option>
+            <option value="jun">June</option>
+            <option value="jul">July</option>
+            <option value="aug">August</option>
+            <option value="sep">September</option>
+            <option value="oct">October</option>
+            <option value="nov">November</option>
+            <option value="dec">December</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Execution Timing</label>
+          <select id="project-timing">
+            <option value="">— Not specified —</option>
+            <option value="today">Today</option>
+            <option value="this-week">This Week</option>
+            <option value="this-month">This Month</option>
+          </select>
+        </div>
+      </div>
+      
+      <div class="form-group" id="when-group">
+        <label>When</label>
+        <select id="task-time">
+          <option value="today">Today</option>
+          <option value="tomorrow">Tomorrow</option>
+          <option value="week">This Week</option>
+          <option value="month">This Month</option>
+          <option value="someday">Someday</option>
+          <option value="overdue">🔴 Overdue</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>Priority</label>
+        <select id="task-priority">
+          <option value="super-urgent">🔴 Super Urgent</option>
+          <option value="important">🟡 Important</option>
+          <option value="low">🟢 Low</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label>Due Date (optional)</label>
+        <input type="date" id="task-date">
+      </div>
+      
+      <div class="modal-actions" id="modal-actions">
+        <button class="btn-cancel" id="btn-cancel">Cancel</button>
+        <button class="btn-save" id="btn-save">Save</button>
+      </div>
+      <div class="modal-actions" id="edit-actions" style="display:none;">
+        <button class="btn-delete" id="btn-delete">Delete</button>
+        <button class="btn-done" id="btn-done">✓ Done</button>
+        <button class="btn-save" id="btn-update">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ============ PIN PROTECTION ============
+    const PIN_CODE = '8887';
+    const PIN_COOKIE_DAYS = 30;
+    
+    function checkPinAccess() {
+      const saved = localStorage.getItem('tasks_pin_verified');
+      if (saved) {
+        const expiry = parseInt(saved);
+        if (Date.now() < expiry) {
+          document.getElementById('pin-screen').classList.add('hidden');
+          return true;
+        }
+      }
+      return false;
+    }
+    
+    function verifyPin() {
+      const input = document.getElementById('pin-input').value;
+      const error = document.getElementById('pin-error');
+      
+      if (input === PIN_CODE) {
+        // Save for 30 days
+        const expiry = Date.now() + (PIN_COOKIE_DAYS * 24 * 60 * 60 * 1000);
+        localStorage.setItem('tasks_pin_verified', expiry.toString());
+        document.getElementById('pin-screen').classList.add('hidden');
+        error.textContent = '';
+      } else {
+        error.textContent = 'Incorrect PIN';
+        document.getElementById('pin-input').value = '';
+        document.getElementById('pin-input').focus();
+      }
+    }
+    
+    // PIN event listeners
+    document.getElementById('pin-submit').addEventListener('click', verifyPin);
+    document.getElementById('pin-input').addEventListener('keyup', (e) => {
+      if (e.key === 'Enter') verifyPin();
+    });
+    
+    // Check on load
+    if (!checkPinAccess()) {
+      document.getElementById('pin-input').focus();
+    }
+    
+    // ============ TIMEZONE UTILITIES ============
+    // User timezone (must match server)
+    const USER_TIMEZONE = 'America/Regina';
+    
+    /**
+     * Parse YYYY-MM-DD date as LOCAL time (not UTC)
+     * This is critical - new Date('2026-02-12') gives UTC midnight which shifts days!
+     */
+    function parseLocalDate(dateStr, timeStr = null) {
+      if (!dateStr) return null;
+      const [year, month, day] = dateStr.split('-').map(Number);
+      if (timeStr) {
+        const [hour, minute] = timeStr.split(':').map(Number);
+        return new Date(year, month - 1, day, hour || 0, minute || 0);
+      }
+      return new Date(year, month - 1, day, 0, 0, 0);
+    }
+    
+    /**
+     * Get time boundaries for filtering (today, tomorrow, week, month)
+     */
+    function getTimeBoundaries() {
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+      
+      const tomorrowStart = new Date(todayStart);
+      tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+      const tomorrowEnd = new Date(tomorrowStart);
+      tomorrowEnd.setHours(23, 59, 59);
+      
+      const weekEnd = new Date(todayStart);
+      weekEnd.setDate(weekEnd.getDate() + 7);
+      weekEnd.setHours(23, 59, 59);
+      
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
+      const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+      
+      return {
+        now,
+        today: { start: todayStart, end: todayEnd },
+        tomorrow: { start: tomorrowStart, end: tomorrowEnd },
+        week: { start: todayStart, end: weekEnd },
+        month: { start: monthStart, end: monthEnd }
+      };
+    }
+    
+    /**
+     * Check if a meeting falls within a time range
+     */
+    function meetingInRange(meetingDate, meetingTime, range) {
+      const meeting = parseLocalDate(meetingDate, meetingTime);
+      if (!meeting) return false;
+      return meeting >= range.start && meeting <= range.end;
+    }
+    
+    // API base URL
+    const API = '/api';
+    
+    // State
+    let tasks = [];
+    let editingId = null;
+    let filters = { category: 'all', time: 'today', priority: 'all', project: 'all', crmStage: 'all', crmMethod: 'all', projectMonth: 'all', person: 'all', status: 'active' };
+    const projectNames = { custodian: 'Custodian', 'lead-the-ship': 'Lead the Ship', ryan: 'Ryan', 'dr-sudhir': 'Dr Sudhir', other: 'Other' };
+    const personNames = { sam: 'Sam', nidhi: 'Nidhi', sukant: 'Sukant', mom: 'Mom', barkhurdar: 'Barkhurdar', denise: 'Denise' };
+    const stageNames = { introduction: 'Introduction', proposal: 'Proposal', followup: 'Follow-up' };
+    const methodNames = { studio: 'Studio', virtual: 'Virtual Call', email: 'Email', linkedin: 'LinkedIn' };
+    
+    // CRM Contacts for linking
+    let crmContacts = { crm: [], crm_l: [] };
+    
+    // Elements
+    const tasksList = document.getElementById('tasks-list');
+    const modal = document.getElementById('modal');
+    const modalTitle = document.getElementById('modal-title');
+    const addBtn = document.getElementById('add-task-btn');
+    const doneRow = document.getElementById('done-row');
+    const modalActions = document.getElementById('modal-actions');
+    const editActions = document.getElementById('edit-actions');
+    const projectFiltersRow = document.getElementById('project-filters-row');
+    const projectGroup = document.getElementById('project-group');
+    const circleFiltersRow = document.getElementById('circle-filters-row');
+    const personGroup = document.getElementById('person-group');
+    const crmStageFiltersRow = document.getElementById('crm-stage-filters-row');
+    const crmMethodFiltersRow = document.getElementById('crm-method-filters-row');
+    const crmStageGroup = document.getElementById('crm-stage-group');
+    const crmMethodGroup = document.getElementById('crm-method-group');
+    const meetingFields = document.getElementById('meeting-fields');
+    const projectPlanFields = document.getElementById('project-plan-fields');
+    const whenGroup = document.getElementById('when-group');
+    const syncIndicator = document.getElementById('sync-indicator');
+    
+    // Form elements
+    const titleInput = document.getElementById('task-title');
+    const notesInput = document.getElementById('task-notes');
+    const categorySelect = document.getElementById('task-category');
+    const projectSelect = document.getElementById('task-project');
+    const personSelect = document.getElementById('task-person');
+    const contactSelect = document.getElementById('task-contact');
+    const crmStageSelect = document.getElementById('task-crm-stage');
+    const crmMethodSelect = document.getElementById('task-crm-method');
+    const meetingWithInput = document.getElementById('meeting-with');
+    const meetingDateInput = document.getElementById('meeting-date');
+    const meetingTimeInput = document.getElementById('meeting-time');
+    const meetingVenueInput = document.getElementById('meeting-venue');
+    const meetingReminderSelect = document.getElementById('meeting-reminder');
+    const projectMonthSelect = document.getElementById('project-month');
+    const projectTimingSelect = document.getElementById('project-timing');
+    const timeSelect = document.getElementById('task-time');
+    const prioritySelect = document.getElementById('task-priority');
+    const dateInput = document.getElementById('task-date');
+    const doneCheckbox = document.getElementById('task-done');
+    
+    const monthNames = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', may: 'May', jun: 'June', jul: 'July', aug: 'August', sep: 'September', oct: 'October', nov: 'November', dec: 'December' };
+    const timingNames = { today: 'Today', 'this-week': 'This Week', 'this-month': 'This Month' };
+    
+    // ============ API CALLS ============
+    async function api(method, endpoint, data = null) {
+      syncIndicator.classList.add('syncing');
+      try {
+        const opts = { method, headers: { 'Content-Type': 'application/json' } };
+        if (data) opts.body = JSON.stringify(data);
+        const res = await fetch(API + endpoint, opts);
+        const json = await res.json();
+        syncIndicator.classList.remove('syncing');
+        return json;
+      } catch (err) {
+        syncIndicator.classList.remove('syncing');
+        syncIndicator.classList.add('error');
+        setTimeout(() => syncIndicator.classList.remove('error'), 3000);
+        throw err;
+      }
+    }
+    
+    async function loadTasks() {
+      try {
+        const data = await api('GET', '/tasks');
+        tasks = data.tasks || [];
+        render();
+      } catch (err) {
+        console.error('Load failed:', err);
+        tasksList.innerHTML = '<div class="empty-state">⚠️ Could not load tasks. Pull to refresh.</div>';
+      }
+    }
+    
+    async function loadCrmContacts() {
+      try {
+        const res = await fetch('/api/crm-contacts');
+        crmContacts = await res.json();
+        populateContactDropdown();
+      } catch (err) {
+        console.error('Failed to load CRM contacts:', err);
+      }
+    }
+    
+    function populateContactDropdown() {
+      contactSelect.innerHTML = '<option value="">— No linked contact —</option>';
+      
+      if (crmContacts.crm && crmContacts.crm.length > 0) {
+        const group1 = document.createElement('optgroup');
+        group1.label = '📇 CRM (Offline)';
+        crmContacts.crm.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = `crm:${c.id}`;
+          opt.textContent = c.name + (c.company ? ` — ${c.company}` : '');
+          group1.appendChild(opt);
+        });
+        contactSelect.appendChild(group1);
+      }
+      
+      if (crmContacts.crm_l && crmContacts.crm_l.length > 0) {
+        const group2 = document.createElement('optgroup');
+        group2.label = '🔗 CRM-L (LinkedIn)';
+        crmContacts.crm_l.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = `crm-l:${c.id}`;
+          opt.textContent = c.name + (c.company ? ` — ${c.company}` : '');
+          group2.appendChild(opt);
+        });
+        contactSelect.appendChild(group2);
+      }
+    }
+    
+    function getContactName(contactRef) {
+      if (!contactRef) return null;
+      const [source, id] = contactRef.split(':');
+      const list = source === 'crm' ? crmContacts.crm : crmContacts.crm_l;
+      const contact = list?.find(c => c.id === id);
+      return contact ? contact.name : null;
+    }
+    
+    function getContactNotionUrl(contactRef) {
+      if (!contactRef) return null;
+      const [source, id] = contactRef.split(':');
+      return `https://www.notion.so/${id.replace(/-/g, '')}`;
+    }
+    
+    // ============ RENDER ============
+    function render() {
+      const filtered = tasks.filter(t => {
+        // Status filter (active vs completed)
+        if (filters.status === 'active' && t.done) return false;
+        if (filters.status === 'completed' && !t.done) return false;
+        
+        // Get time boundaries once for this render
+        const bounds = getTimeBoundaries();
+        
+        // Helper: check if meeting falls within current time filter
+        const meetingMatchesTimeFilter = (meeting) => {
+          if (!meeting.meetingDate) return false;
+          
+          // Parse meeting date/time as LOCAL (critical for timezone safety)
+          const meetingDateTime = parseLocalDate(meeting.meetingDate, meeting.meetingTime);
+          const meetingDateOnly = parseLocalDate(meeting.meetingDate); // For date-only comparisons
+          
+          if (filters.time === 'all') return true;
+          if (filters.time === 'today') return meetingInRange(meeting.meetingDate, meeting.meetingTime, bounds.today);
+          if (filters.time === 'tomorrow') return meetingInRange(meeting.meetingDate, meeting.meetingTime, bounds.tomorrow);
+          if (filters.time === 'week') return meetingInRange(meeting.meetingDate, meeting.meetingTime, bounds.week);
+          if (filters.time === 'month') return meetingInRange(meeting.meetingDate, meeting.meetingTime, bounds.month);
+          if (filters.time === 'overdue') return meetingDateOnly < bounds.today.start;
+          return false;
+        };
+        
+        // MEETINGS: Show based on category and time filters
+        if (t.category === 'meeting') {
+          // In Circle category, meetings need a matching person
+          if (filters.category === 'circle') {
+            if (!t.person) return false;  // Meeting must have a person assigned
+            if (filters.person !== 'all' && t.person !== filters.person) return false;
+            // Also check time filter
+            if (filters.time !== 'all' && filters.time !== 'someday') {
+              return meetingMatchesTimeFilter(t);
+            }
+            return filters.time === 'all'; // Show if time is 'all', hide if 'someday'
+          }
+          // In Meeting category view, filter by time
+          if (filters.category === 'meeting') {
+            return meetingMatchesTimeFilter(t);
+          }
+          // In other category views (All, Personal, CRM, Projects), show meetings if time matches
+          if (filters.category !== 'grocery' && filters.time !== 'all' && filters.time !== 'someday') {
+            return meetingMatchesTimeFilter(t);
+          }
+          // Don't show in grocery or when time is "all" or "someday"
+          return false;
+        }
+        
+        // Exclude grocery from "All" category view
+        if (filters.category === 'all' && t.category === 'grocery') return false;
+        
+        // Circle category: show all tasks with a person assigned (regardless of original category)
+        if (filters.category === 'circle') {
+          if (!t.person) return false;  // Only show tasks with a person
+          // Then filter by specific person if selected
+        } else if (filters.category !== 'all' && t.category !== filters.category) {
+          return false;
+        }
+        
+        // Time filter - special handling for meetings (use meetingDate) and tomorrow
+        if (filters.time !== 'all') {
+          // For meetings, filter by meetingDate
+          if (t.category === 'meeting' && t.meetingDate) {
+            const meetingDate = new Date(t.meetingDate);
+            const today = new Date();
+            today.setHours(0,0,0,0);
+            meetingDate.setHours(0,0,0,0);
+            
+            const tomorrow = new Date(today);
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            
+            const weekEnd = new Date(today);
+            weekEnd.setDate(weekEnd.getDate() + 7);
+            
+            const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+            const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+            
+            if (filters.time === 'today' && meetingDate.getTime() !== today.getTime()) return false;
+            if (filters.time === 'tomorrow' && meetingDate.getTime() !== tomorrow.getTime()) return false;
+            if (filters.time === 'week' && (meetingDate < today || meetingDate > weekEnd)) return false;
+            if (filters.time === 'month' && (meetingDate < monthStart || meetingDate > monthEnd)) return false;
+            if (filters.time === 'overdue' && meetingDate >= today) return false;
+          } else {
+            // For non-meetings, use inclusive time filter logic
+            // "This Week" includes: today, tomorrow, week
+            // "This Month" includes: today, tomorrow, week, month
+            const timeHierarchy = {
+              'today': ['today'],
+              'tomorrow': ['tomorrow'],
+              'week': ['today', 'tomorrow', 'week'],
+              'month': ['today', 'tomorrow', 'week', 'month'],
+              'overdue': ['overdue'],
+              'someday': ['someday']
+            };
+            
+            if (filters.time === 'tomorrow') {
+              // Special handling for tomorrow - check both t.time and t.date
+              const isTomorrowTime = t.time === 'tomorrow';
+              let isTomorrowDate = false;
+              if (t.date) {
+                const taskDate = new Date(t.date);
+                const tomorrow = new Date();
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                isTomorrowDate = taskDate.toDateString() === tomorrow.toDateString();
+              }
+              if (!isTomorrowTime && !isTomorrowDate) return false;
+            } else {
+              const allowedTimes = timeHierarchy[filters.time] || [filters.time];
+              if (!allowedTimes.includes(t.time)) {
+                // Also check if task has a date that falls within the filter range
+                if (t.date) {
+                  const taskDate = parseLocalDate(t.date);
+                  const bounds = getTimeBoundaries();
+                  if (filters.time === 'week' && taskDate >= bounds.today.start && taskDate <= bounds.week.end) {
+                    // Date is within this week, allow it
+                  } else if (filters.time === 'month' && taskDate >= bounds.month.start && taskDate <= bounds.month.end) {
+                    // Date is within this month, allow it
+                  } else {
+                    return false;
+                  }
+                } else {
+                  return false;
+                }
+              }
+            }
+          }
+        }
+        if (filters.priority !== 'all' && t.priority !== filters.priority) return false;
+        if (filters.category === 'projects' && filters.project !== 'all' && t.project !== filters.project) return false;
+        if (filters.category === 'crm' && filters.crmStage !== 'all' && t.crmStage !== filters.crmStage) return false;
+        if (filters.category === 'crm' && filters.crmMethod !== 'all' && t.crmMethod !== filters.crmMethod) return false;
+        if (filters.category === 'project-plan' && filters.projectMonth !== 'all' && t.projectMonth !== filters.projectMonth) return false;
+        if (filters.category === 'circle' && filters.person !== 'all' && t.person !== filters.person) return false;
+        return true;
+      });
+      
+      // Sort: meetings FIRST at top, then by priority
+      const priorityOrder = { 'super-urgent': 0, 'important': 1, 'low': 2 };
+      filtered.sort((a, b) => {
+        if (filters.status === 'completed') {
+          // Most recently completed first
+          return (b.completedAt || 0) - (a.completedAt || 0);
+        }
+        
+        // MEETINGS ALWAYS FIRST (sorted by date)
+        const aIsMeeting = a.category === 'meeting';
+        const bIsMeeting = b.category === 'meeting';
+        if (aIsMeeting && !bIsMeeting) return -1;
+        if (!aIsMeeting && bIsMeeting) return 1;
+        if (aIsMeeting && bIsMeeting) {
+          const dateA = a.meetingDate ? new Date(a.meetingDate + 'T' + (a.meetingTime || '00:00')) : new Date('2099-12-31');
+          const dateB = b.meetingDate ? new Date(b.meetingDate + 'T' + (b.meetingTime || '00:00')) : new Date('2099-12-31');
+          return dateA - dateB;
+        }
+        
+        return priorityOrder[a.priority] - priorityOrder[b.priority];
+      });
+      
+      // For meeting category with 'all' time filter, limit to next 5 upcoming
+      let displayList = filtered;
+      if (filters.category === 'meeting' && filters.time === 'all' && filters.status === 'active') {
+        const today = new Date();
+        today.setHours(0,0,0,0);
+        const upcoming = filtered.filter(t => {
+          if (!t.meetingDate) return true;
+          // Parse as local date
+          const [y, m, d] = t.meetingDate.split('-').map(Number);
+          const mDate = new Date(y, m - 1, d);
+          return mDate >= today;
+        });
+        displayList = upcoming.slice(0, 5);
+      }
+      
+      const isCompletedView = filters.status === 'completed';
+      const emptyMessage = isCompletedView 
+        ? 'No completed tasks yet. Swipe left on a task to complete it!'
+        : 'No tasks here. Tap + to add one.';
+      
+      // Update date header based on time filter
+      const dateHeader = document.getElementById('date-header');
+      const dateLabel = document.getElementById('date-label');
+      const dateValue = document.getElementById('date-value');
+      const dateDay = document.getElementById('date-day');
+      
+      const today = new Date();
+      const tomorrow = new Date(today);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      
+      const formatOptions = { month: 'long', day: 'numeric', year: 'numeric' };
+      const dayOptions = { weekday: 'long' };
+      
+      if (filters.time === 'today') {
+        dateHeader.style.display = 'block';
+        dateLabel.textContent = 'Today';
+        dateValue.textContent = today.toLocaleDateString('en-US', formatOptions);
+        dateDay.textContent = today.toLocaleDateString('en-US', dayOptions);
+      } else if (filters.time === 'tomorrow') {
+        dateHeader.style.display = 'block';
+        dateLabel.textContent = 'Tomorrow';
+        dateValue.textContent = tomorrow.toLocaleDateString('en-US', formatOptions);
+        dateDay.textContent = tomorrow.toLocaleDateString('en-US', dayOptions);
+      } else if (filters.time === 'month') {
+        dateHeader.style.display = 'block';
+        dateLabel.textContent = 'This Month';
+        dateValue.textContent = today.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        dateDay.textContent = '';
+      } else {
+        dateHeader.style.display = 'none';
+      }
+      
+      if (displayList.length === 0) {
+        tasksList.innerHTML = `<div class="empty-state">${emptyMessage}</div>`;
+        return;
+      }
+      
+      const swipeHint = isCompletedView ? '← Swipe to restore' : '← Swipe to complete';
+      
+      tasksList.innerHTML = displayList.map(t => `
+        <div class="task-card ${t.priority} ${t.done ? 'done' : ''} ${t.category === 'meeting' ? 'meeting-card' : ''}" data-id="${t.id}">
+          <div class="swipe-action ${isCompletedView ? 'restore' : 'complete'}">${isCompletedView ? '↩️' : '✓'}</div>
+          <div class="task-content">
+            <div class="task-title">${t.category === 'meeting' ? escapeHtml(t.meetingWith || 'Meeting') : escapeHtml(t.title)}</div>
+            ${t.category === 'meeting' && t.meetingDate ? `<div class="meeting-datetime">${formatMeetingDateTime(t.meetingDate, t.meetingTime)}${t.meetingVenue ? ' • ' + escapeHtml(t.meetingVenue) : ''}</div>` : ''}
+            <div class="task-meta">
+              ${t.category !== 'meeting' ? `<span class="tag category-${t.category}">${capitalize(t.category)}</span>` : ''}
+              ${t.project ? `<span class="tag project">${projectNames[t.project] || t.project}</span>` : ''}
+              ${t.person ? `<span class="tag person">👤 ${personNames[t.person] || t.person}</span>` : ''}
+              ${t.linkedContact ? `<a href="${getContactNotionUrl(t.linkedContact)}" target="_blank" class="tag" style="background:rgba(79,70,229,0.3);text-decoration:none;" onclick="event.stopPropagation()">🔗 ${getContactName(t.linkedContact) || 'Contact'}</a>` : ''}
+              ${t.crmStage ? `<span class="tag stage">${stageNames[t.crmStage] || t.crmStage}</span>` : ''}
+              ${t.crmMethod ? `<span class="tag method">${methodNames[t.crmMethod] || t.crmMethod}</span>` : ''}
+              ${t.category !== 'grocery' && t.category !== 'meeting' ? `<span class="tag${t.time === 'overdue' ? ' overdue-tag' : ''}">${timeLabel(t.time, t.overdueDate)}</span>` : ''}
+              ${t.category === 'project-plan' && t.projectMonth ? `<span class="tag month">📅 ${monthNames[t.projectMonth] || t.projectMonth}</span>` : ''}
+              ${t.category === 'project-plan' && t.projectTiming ? `<span class="tag">⏰ ${timingNames[t.projectTiming] || t.projectTiming}</span>` : ''}
+              ${t.date && t.category !== 'meeting' ? `<span class="tag date ${isOverdue(t.date, t.done) ? 'overdue' : ''}">${formatDate(t.date)}</span>` : ''}
+              ${t.done && t.completedAt ? `<span class="tag">✓ ${formatCompletedDate(t.completedAt)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+      `).join('');
+      
+      // Setup swipe and tap handlers
+      tasksList.querySelectorAll('.task-card').forEach(card => {
+        setupSwipeHandler(card);
+        card.addEventListener('click', (e) => {
+          // Only open edit if not swiping
+          if (!card.classList.contains('swiping')) {
+            openEdit(card.dataset.id);
+          }
+        });
+      });
+    }
+    
+    function formatCompletedDate(timestamp) {
+      const d = new Date(timestamp);
+      const now = new Date();
+      const diffMs = now - d;
+      const diffMins = Math.floor(diffMs / 60000);
+      const diffHours = Math.floor(diffMs / 3600000);
+      const diffDays = Math.floor(diffMs / 86400000);
+      
+      if (diffMins < 1) return 'Just now';
+      if (diffMins < 60) return `${diffMins}m ago`;
+      if (diffHours < 24) return `${diffHours}h ago`;
+      if (diffDays < 7) return `${diffDays}d ago`;
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+    
+    // ============ SWIPE HANDLING ============
+    function setupSwipeHandler(card) {
+      let startX = 0;
+      let currentX = 0;
+      let isDragging = false;
+      const threshold = 80; // Minimum swipe distance to trigger action
+      
+      card.addEventListener('touchstart', (e) => {
+        startX = e.touches[0].clientX;
+        currentX = 0;  // Reset - will be set on touchmove
+        isDragging = true;
+        card.classList.add('swiping');
+      }, { passive: true });
+      
+      card.addEventListener('touchmove', (e) => {
+        if (!isDragging) return;
+        currentX = e.touches[0].clientX;
+        const diff = currentX - startX;
+        
+        // Only allow left swipe (negative diff)
+        if (diff < 0) {
+          const translateX = Math.max(diff, -120);
+          card.style.transform = `translateX(${translateX}px)`;
+          
+          // Show swipe action indicator
+          const action = card.querySelector('.swipe-action');
+          if (action) {
+            action.style.opacity = Math.min(Math.abs(diff) / threshold, 1);
+          }
+        }
+      }, { passive: true });
+      
+      card.addEventListener('touchend', async (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        card.classList.remove('swiping');
+        
+        // Only check swipe if there was actual movement (currentX was updated)
+        const didSwipe = currentX !== 0;
+        const diff = didSwipe ? (currentX - startX) : 0;
+        
+        if (didSwipe && diff < -threshold) {
+          // Swipe threshold met - complete/restore the task
+          card.classList.add('swipe-complete');
+          const taskId = card.dataset.id;
+          const task = tasks.find(t => t.id === taskId);
+          
+          setTimeout(async () => {
+            if (task) {
+              if (task.done) {
+                // Restore task
+                await api('PUT', `/tasks/${taskId}`, { done: false, completedAt: null });
+              } else {
+                // Complete task
+                await api('PUT', `/tasks/${taskId}`, { done: true, completedAt: Date.now() });
+              }
+              await loadTasks();
+            }
+          }, 300);
+        } else {
+          // Reset position
+          card.style.transform = '';
+          const action = card.querySelector('.swipe-action');
+          if (action) action.style.opacity = '0';
+        }
+        
+        startX = 0;
+        currentX = 0;
+      });
+    }
+    
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    
+    function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+    
+    function timeLabel(t, overdueDate) {
+      if (t === 'overdue' && overdueDate) {
+        const d = new Date(overdueDate);
+        const now = new Date();
+        const diffDays = Math.floor((now - d) / (1000 * 60 * 60 * 24));
+        return `🔴 ${diffDays} day${diffDays !== 1 ? 's' : ''} overdue`;
+      }
+      return { today: 'Today', tomorrow: 'Tomorrow', week: 'This Week', month: 'This Month', someday: 'Someday', overdue: '🔴 Overdue' }[t] || t;
+    }
+    
+    function formatDate(dateStr) {
+      if (!dateStr) return '';
+      const d = new Date(dateStr + 'T00:00:00');
+      const today = new Date();
+      today.setHours(0,0,0,0);
+      const diff = Math.floor((d - today) / (1000*60*60*24));
+      if (diff === 0) return '📅 Today';
+      if (diff === 1) return '📅 Tomorrow';
+      if (diff === -1) return '📅 Yesterday';
+      if (diff < 0) return '📅 ' + Math.abs(diff) + 'd ago';
+      if (diff <= 7) return '📅 In ' + diff + 'd';
+      return '📅 ' + d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+    
+    function isOverdue(dateStr, done) {
+      if (!dateStr || done) return false;
+      const d = new Date(dateStr + 'T23:59:59');
+      return d < new Date();
+    }
+    
+    function formatMeetingDateTime(dateStr, timeStr) {
+      if (!dateStr) return '';
+      const d = new Date(dateStr + 'T00:00:00');
+      const dateFormatted = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      if (timeStr) {
+        const [h, m] = timeStr.split(':');
+        const hour = parseInt(h);
+        const ampm = hour >= 12 ? 'PM' : 'AM';
+        const hour12 = hour % 12 || 12;
+        return `${dateFormatted} ${hour12}:${m} ${ampm}`;
+      }
+      return dateFormatted;
+    }
+    
+    // ============ MODAL ============
+    function openNew() {
+      editingId = null;
+      modalTitle.textContent = 'Add Task';
+      titleInput.value = '';
+      notesInput.value = '';
+      categorySelect.value = 'personal';
+      projectSelect.value = '';
+      projectGroup.style.display = 'none';
+      personSelect.value = '';
+      contactSelect.value = '';
+      crmStageSelect.value = '';
+      crmMethodSelect.value = '';
+      crmStageGroup.style.display = 'none';
+      crmMethodGroup.style.display = 'none';
+      meetingFields.style.display = 'none';
+      projectPlanFields.style.display = 'none';
+      whenGroup.style.display = 'block';
+      meetingWithInput.value = '';
+      meetingDateInput.value = '';
+      meetingTimeInput.value = '';
+      meetingVenueInput.value = '';
+      meetingReminderSelect.value = '30';
+      projectMonthSelect.value = '';
+      projectTimingSelect.value = '';
+      timeSelect.value = 'today';
+      prioritySelect.value = 'super-urgent';
+      dateInput.value = '';
+      doneCheckbox.checked = false;
+      doneRow.style.display = 'none';
+      modalActions.style.display = 'flex';
+      editActions.style.display = 'none';
+      modal.classList.add('active');
+      setTimeout(() => titleInput.focus(), 100);
+    }
+    
+    function openEdit(id) {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+      
+      editingId = id;
+      modalTitle.textContent = 'Edit Task';
+      titleInput.value = task.title;
+      notesInput.value = task.notes || '';
+      categorySelect.value = task.category;
+      projectSelect.value = task.project || '';
+      projectGroup.style.display = task.category === 'projects' ? 'block' : 'none';
+      personSelect.value = task.person || '';
+      contactSelect.value = task.linkedContact || '';
+      crmStageSelect.value = task.crmStage || '';
+      crmMethodSelect.value = task.crmMethod || '';
+      crmStageGroup.style.display = task.category === 'crm' ? 'block' : 'none';
+      crmMethodGroup.style.display = task.category === 'crm' ? 'block' : 'none';
+      meetingFields.style.display = task.category === 'meeting' ? 'block' : 'none';
+      projectPlanFields.style.display = task.category === 'project-plan' ? 'block' : 'none';
+      whenGroup.style.display = (task.category === 'meeting' || task.category === 'project-plan') ? 'none' : 'block';
+      meetingWithInput.value = task.meetingWith || '';
+      meetingDateInput.value = task.meetingDate || '';
+      meetingTimeInput.value = task.meetingTime || '';
+      meetingVenueInput.value = task.meetingVenue || '';
+      meetingReminderSelect.value = task.meetingReminder || '30';
+      projectMonthSelect.value = task.projectMonth || '';
+      projectTimingSelect.value = task.projectTiming || '';
+      timeSelect.value = task.time;
+      prioritySelect.value = task.priority;
+      dateInput.value = task.date || '';
+      doneCheckbox.checked = task.done || false;
+      doneRow.style.display = 'flex';
+      modalActions.style.display = 'none';
+      editActions.style.display = 'flex';
+      modal.classList.add('active');
+      setTimeout(() => titleInput.focus(), 100);
+    }
+    
+    function closeModal() {
+      modal.classList.remove('active');
+      editingId = null;
+    }
+    
+    // ============ CRUD ============
+    async function saveNew() {
+      const title = titleInput.value.trim();
+      if (!title) return;
+      
+      const isMeeting = categorySelect.value === 'meeting';
+      const isProjectPlan = categorySelect.value === 'project-plan';
+      const task = {
+        title: isMeeting ? `Meeting: ${meetingWithInput.value.trim()}` : title,
+        notes: notesInput.value.trim(),
+        category: categorySelect.value,
+        project: categorySelect.value === 'projects' ? (projectSelect.value || null) : null,
+        person: personSelect.value || null,
+        linkedContact: contactSelect.value || null,
+        crmStage: categorySelect.value === 'crm' ? (crmStageSelect.value || null) : null,
+        crmMethod: categorySelect.value === 'crm' ? (crmMethodSelect.value || null) : null,
+        meetingWith: isMeeting ? meetingWithInput.value.trim() : null,
+        meetingDate: isMeeting ? meetingDateInput.value : null,
+        meetingTime: isMeeting ? meetingTimeInput.value : null,
+        meetingVenue: isMeeting ? meetingVenueInput.value.trim() : null,
+        meetingReminder: isMeeting ? meetingReminderSelect.value : null,
+        projectMonth: isProjectPlan ? (projectMonthSelect.value || null) : null,
+        projectTiming: isProjectPlan ? (projectTimingSelect.value || null) : null,
+        time: (isMeeting || isProjectPlan) ? 'month' : timeSelect.value,
+        priority: prioritySelect.value,
+        date: isMeeting ? meetingDateInput.value : (dateInput.value || null),
+        done: false
+      };
+      
+      await api('POST', '/tasks', task);
+      await loadTasks();
+      closeModal();
+    }
+    
+    async function updateTask() {
+      const title = titleInput.value.trim();
+      if (!title) return;
+      
+      const isMeeting = categorySelect.value === 'meeting';
+      const isProjectPlan = categorySelect.value === 'project-plan';
+      const updates = {
+        title: isMeeting ? `Meeting: ${meetingWithInput.value.trim()}` : title,
+        notes: notesInput.value.trim(),
+        category: categorySelect.value,
+        project: categorySelect.value === 'projects' ? (projectSelect.value || null) : null,
+        person: personSelect.value || null,
+        linkedContact: contactSelect.value || null,
+        crmStage: categorySelect.value === 'crm' ? (crmStageSelect.value || null) : null,
+        crmMethod: categorySelect.value === 'crm' ? (crmMethodSelect.value || null) : null,
+        meetingWith: isMeeting ? meetingWithInput.value.trim() : null,
+        meetingDate: isMeeting ? meetingDateInput.value : null,
+        meetingTime: isMeeting ? meetingTimeInput.value : null,
+        meetingVenue: isMeeting ? meetingVenueInput.value.trim() : null,
+        meetingReminder: isMeeting ? meetingReminderSelect.value : null,
+        projectMonth: isProjectPlan ? (projectMonthSelect.value || null) : null,
+        projectTiming: isProjectPlan ? (projectTimingSelect.value || null) : null,
+        time: (isMeeting || isProjectPlan) ? 'month' : timeSelect.value,
+        priority: prioritySelect.value,
+        date: isMeeting ? meetingDateInput.value : (dateInput.value || null),
+        done: doneCheckbox.checked
+      };
+      
+      await api('PUT', `/tasks/${editingId}`, updates);
+      await loadTasks();
+      closeModal();
+    }
+    
+    async function markDone() {
+      await api('PUT', `/tasks/${editingId}`, { done: true });
+      await loadTasks();
+      closeModal();
+    }
+    
+    async function deleteTask() {
+      if (!confirm('Delete this task?')) return;
+      await api('DELETE', `/tasks/${editingId}`);
+      await loadTasks();
+      closeModal();
+    }
+    
+    // ============ FILTERS ============
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const filter = btn.dataset.filter;
+        const value = btn.dataset.value;
+        
+        btn.parentElement.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        
+        filters[filter] = value;
+        
+        if (filter === 'category') {
+          projectFiltersRow.style.display = value === 'projects' ? 'flex' : 'none';
+          crmStageFiltersRow.style.display = value === 'crm' ? 'flex' : 'none';
+          crmMethodFiltersRow.style.display = value === 'crm' ? 'flex' : 'none';
+          document.getElementById('month-filters-row').style.display = value === 'project-plan' ? 'flex' : 'none';
+          circleFiltersRow.style.display = value === 'circle' ? 'flex' : 'none';
+          if (value !== 'projects') {
+            filters.project = 'all';
+            document.querySelector('#project-filters .filter-btn[data-value="all"]').classList.add('active');
+            document.querySelectorAll('#project-filters .filter-btn:not([data-value="all"])').forEach(b => b.classList.remove('active'));
+          }
+          if (value !== 'crm') {
+            filters.crmStage = 'all';
+            filters.crmMethod = 'all';
+            document.querySelector('#crm-stage-filters .filter-btn[data-value="all"]').classList.add('active');
+            document.querySelectorAll('#crm-stage-filters .filter-btn:not([data-value="all"])').forEach(b => b.classList.remove('active'));
+            document.querySelector('#crm-method-filters .filter-btn[data-value="all"]').classList.add('active');
+            document.querySelectorAll('#crm-method-filters .filter-btn:not([data-value="all"])').forEach(b => b.classList.remove('active'));
+          }
+          if (value !== 'project-plan') {
+            filters.projectMonth = 'all';
+            document.querySelector('#month-filters .filter-btn[data-value="all"]').classList.add('active');
+            document.querySelectorAll('#month-filters .filter-btn:not([data-value="all"])').forEach(b => b.classList.remove('active'));
+          }
+          if (value !== 'circle') {
+            filters.person = 'all';
+            document.querySelector('#circle-filters .filter-btn[data-value="all"]')?.classList.add('active');
+            document.querySelectorAll('#circle-filters .filter-btn:not([data-value="all"])')?.forEach(b => b.classList.remove('active'));
+          }
+        }
+        
+        // Update add button visibility based on status filter
+        if (filter === 'status') {
+          addBtn.style.display = value === 'completed' ? 'none' : 'block';
+        }
+        
+        render();
+      });
+    });
+    
+    categorySelect.addEventListener('change', () => {
+      const cat = categorySelect.value;
+      projectGroup.style.display = cat === 'projects' ? 'block' : 'none';
+      crmStageGroup.style.display = cat === 'crm' ? 'block' : 'none';
+      crmMethodGroup.style.display = cat === 'crm' ? 'block' : 'none';
+      meetingFields.style.display = cat === 'meeting' ? 'block' : 'none';
+      projectPlanFields.style.display = cat === 'project-plan' ? 'block' : 'none';
+      whenGroup.style.display = (cat === 'meeting' || cat === 'project-plan') ? 'none' : 'block';
+    });
+    
+    // ============ EVENT LISTENERS ============
+    addBtn.addEventListener('click', openNew);
+    document.getElementById('btn-cancel').addEventListener('click', closeModal);
+    document.getElementById('btn-save').addEventListener('click', saveNew);
+    document.getElementById('btn-update').addEventListener('click', updateTask);
+    document.getElementById('btn-done').addEventListener('click', markDone);
+    document.getElementById('btn-delete').addEventListener('click', deleteTask);
+    
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+    
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+    
+    // ============ INIT ============
+    console.log('App starting...');
+    tasksList.innerHTML = '<div class="empty-state">Loading...</div>';
+    loadTasks().catch(e => {
+      console.error('Init error:', e);
+      tasksList.innerHTML = '<div class="empty-state">Error loading. Check console.</div>';
+    });
+    loadCrmContacts().catch(e => console.error('CRM contacts load error:', e));
+    
+    // Poll for updates every 5 seconds (in case of external changes)
+    setInterval(() => loadTasks().catch(console.error), 5000);
+  </script>
+</body>
+</html>
